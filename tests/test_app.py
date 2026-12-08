@@ -115,3 +115,16 @@ async def test_used_memory_shown_for_running_jobs_only():
             else:
                 assert cell == ""
         assert seen
+
+
+async def test_refresh_keeps_horizontal_scroll():
+    app = SqtopApp(FixedSource(), interval=60, me="alice")
+    async with app.run_test(size=(80, 40)) as pilot:  # narrower than the columns
+        await _loaded(pilot)
+        jobs = app.query_one("#jobs", SortedTable)
+        assert jobs.max_scroll_x > 0
+        jobs.scroll_to(x=30, animate=False)
+        await pilot.pause()
+        app._apply(app.source.fetch())  # what a timed refresh does
+        await pilot.pause()
+        assert jobs.scroll_x == 30

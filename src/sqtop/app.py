@@ -131,7 +131,8 @@ class SortedTable(DataTable):
         items = sorted(items, key=col.sort, reverse=self.reverse)
         prev = self.current_item()
         prev_key = self.key_fn(prev) if prev is not None else None
-        scroll_y = self.scroll_y
+        # clear() scrolls to the top-left corner; put the view back after.
+        scroll_x, scroll_y = self.scroll_x, self.scroll_y
 
         self.clear()
         self.items = {}
@@ -145,7 +146,7 @@ class SortedTable(DataTable):
 
         if prev_key in self.items:
             self.move_cursor(row=self.get_row_index(prev_key), scroll=False)
-        self.scroll_to(y=scroll_y, animate=False)
+        self.scroll_to(x=scroll_x, y=scroll_y, animate=False)
 
     def on_data_table_header_selected(self, event: DataTable.HeaderSelected) -> None:
         event.stop()
