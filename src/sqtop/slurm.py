@@ -245,6 +245,25 @@ def parse_env_var(text: str, var: str) -> dict[str, str]:
     return out
 
 
+def parse_sstat(text: str) -> dict[str, int]:
+    """Current memory use per job from `sstat --allsteps`, in MB.
+
+    Each line is one step (123.batch, 123.0, ...): JobID|TRESUsageInTot.
+    The mem= value is the step's current RSS summed over its tasks; a
+    job's use is the sum over its steps. Keyed by raw job id.
+    """
+    out: dict[str, int] = {}
+    for line in text.splitlines():
+        parts = line.split(SEP)
+        if len(parts) < 2 or "." not in parts[0]:
+            continue
+        job_id = parts[0].split(".", 1)[0].strip()
+        mem = parse_tres(parts[1]).get("mem")
+        if mem is not None:
+            out[job_id] = out.get(job_id, 0) + parse_mem_mb(mem)
+    return out
+
+
 def parse_sinfo(text: str) -> list[Node]:
     """Parse per-node sinfo output. A node in several partitions appears
     once per partition; those rows are merged."""
@@ -330,6 +349,21 @@ def fetch_env_var(job_ids: list[str], var: str, chunk: int = 200) -> dict[str, s
     out: dict[str, str] = {}
     for i in range(0, len(job_ids), chunk):
         out.update(parse_env_var(_run(sacct_env_cmd(job_ids[i:i + chunk])), var))
+    return out
+
+
+def sstat_cmd(job_ids: list[str]) -> list[str]:
+    return ["sstat", "--noheader", "--parsable2", "--allsteps",
+            "--format=JobID,TRESUsageInTot", "--jobs", ",".join(job_ids)]
+
+
+def fetch_mem_used(job_ids: list[str], chunk: int = 200) -> dict[str, int]:
+    """Current memory use (MB) of running jobs, by raw job id. Pass raw
+    ids (squeue's JobID), not 123_7: sstat expands that to the whole array.
+    sstat answers only for your own jobs (unless you are an admin)."""
+    out: dict[str, int] = {}
+    for i in range(0, len(job_ids), chunk):
+        out.update(parse_sstat(_run(sstat_cmd(job_ids[i:i + chunk]))))
     return out
 
 

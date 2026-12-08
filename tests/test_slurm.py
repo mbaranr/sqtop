@@ -6,6 +6,7 @@ from sqtop.slurm import (
     parse_mem_mb,
     parse_sinfo,
     parse_squeue,
+    parse_sstat,
     parse_tres,
 )
 
@@ -90,3 +91,14 @@ def test_parse_env_var():
     got = parse_env_var(SACCT_ENV, "CLAUDE_CODE_SESSION_ID")
     assert got == {"2001": "aaaa-1111", "2002": "bbbb-2222", "2003": "", "2004": ""}
     assert parse_env_var("", "X") == {}
+
+
+def test_parse_sstat_sums_steps_per_job():
+    text = (
+        "1167607.batch|cpu=00:06:25,energy=0,fs/disk=147,mem=9098908K,pages=0,vmem=0\n"
+        "1167607.0|cpu=00:01:00,mem=1G,pages=0\n"
+        "1167688.batch|cpu=00:00:27,mem=5054.50M,pages=0\n"
+        "1167689.extern|cpu=00:00:00,energy=0\n"  # no mem: left out
+        "garbage\n"
+    )
+    assert parse_sstat(text) == {"1167607": 9098908 // 1024 + 1024, "1167688": 5054}

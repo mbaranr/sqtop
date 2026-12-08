@@ -96,6 +96,13 @@ def sessions(jobs: list[Job]) -> dict[str, Session]:
     return out
 
 
+def mem_used(jobs: list[Job]) -> dict[str, int]:
+    """Made-up current memory use for running jobs, 5-110% of the request."""
+    rng = random.Random(len(jobs))
+    return {j.job_id: int(j.mem_mb * rng.uniform(0.05, 1.1))
+            for j in jobs if j.state == "R"}
+
+
 DETAIL = """JobId={job} JobName=demo
    UserId=alice(1000) GroupId=alice(1000)
    JobState=RUNNING Reason=None Dependency=(null)

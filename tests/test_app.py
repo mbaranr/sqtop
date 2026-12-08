@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqtop import demo
+from sqtop import demo, fmt
 from sqtop.app import DetailScreen, Snapshot, SortedTable, SqtopApp
 from sqtop.slurm import SlurmError, parse_sinfo, parse_squeue
 
@@ -14,7 +14,7 @@ class FixedSource:
             raise SlurmError("squeue: boom")
         jobs = parse_squeue(demo.squeue_text(seed=7))
         return Snapshot(jobs, parse_sinfo(demo.sinfo_text(seed=7)), datetime.now(),
-                        demo.sessions(jobs))
+                        demo.sessions(jobs), demo.mem_used(jobs))
 
     def detail(self, job_id):
         return f"JobId={job_id}"
@@ -98,3 +98,20 @@ async def test_claude_sessions_shown_filtered_and_detailed():
         body = app.screen._body
         assert f"claude --resume {demo.DEMO_SESSIONS[0].id}" in body
         assert "JobId=" in body  # the scontrol text follows
+
+
+async def test_used_memory_shown_for_running_jobs_only():
+    app = SqtopApp(FixedSource(), interval=60, me="alice")
+    async with app.run_test(size=(200, 50)) as pilot:
+        await _loaded(pilot)
+        jobs = app.query_one("#jobs", SortedTable)
+        col = list(jobs.columns).index("used")
+        seen = 0
+        for i, row in enumerate(jobs.items.values()):
+            cell = str(jobs.get_cell_at((i, col)))
+            if row.job.state == "R":
+                assert cell == fmt.mem(app.snapshot.mem_used[row.job.job_id])
+                seen += 1
+            else:
+                assert cell == ""
+        assert seen

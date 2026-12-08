@@ -14,14 +14,14 @@ each user. It refreshes every few seconds.
 │ User    Run  Pend  Held  CPUs ▼  CPU%   Mem ... ││ Node   State  CPUs alloc     ... │
 └─────────────────────────────────────────────────┘└──────────────────────────────────┘
 ┌ Jobs (886) ─────────────────────────────────────────────────────────────────────────┐
-│ JobID         User   St  Partition  QOS  Name  Tasks  CPUs  Mem  Elapsed  Limit ... │
+│ JobID         User   St  Partition  QOS  Name  Tasks  CPUs  Mem  Used  Elapsed ... │
 └─────────────────────────────────────────────────────────────────────────── (a) ─────┘
 ```
 
 ## Install and run
 
 It needs Python 3.12+ and [uv](https://docs.astral.sh/uv/). Run it on a
-host where `squeue`, `sinfo` and `scontrol` work.
+host where `squeue`, `sinfo`, `sstat` and `scontrol` work.
 
 ```sh
 uv run sqtop                  # from the repo
@@ -66,6 +66,10 @@ sqtop --demo                  # made-up data, no cluster needed
   partition are counted once.
 - Array tasks are fetched one per line (`squeue --array`), so counts and
   totals are exact. Grouping with `a` changes only the display.
+- **Used** is a running job's memory in use now: the current RSS of
+  all its steps, from `sstat`. It turns yellow at 70% of the job's
+  **Mem** and red at 90%. `sstat` answers only for your own jobs, so the
+  column is blank for other users' jobs, and for pending ones.
 - **Age** is the time since the job was submitted. **Elapsed** turns
   yellow when a job has used more than 90% of its time limit.
 
@@ -90,7 +94,7 @@ jobs.
 
 ## Layout
 
-- `src/sqtop/slurm.py`: runs `squeue` / `sinfo` / `scontrol` and parses their output.
+- `src/sqtop/slurm.py`: runs `squeue` / `sinfo` / `sstat` / `scontrol` and parses their output.
 - `src/sqtop/claude.py`: finds the Claude session that submitted each of your jobs.
 - `src/sqtop/stats.py`: cluster and per-user totals, and array-task grouping.
 - `src/sqtop/app.py`: the [Textual](https://textual.textualize.io/) app.

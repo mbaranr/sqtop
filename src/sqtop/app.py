@@ -30,6 +30,7 @@ class Snapshot:
     nodes: list[Node]
     at: datetime
     sessions: dict[str, Session] = field(default_factory=dict)  # by array job id
+    mem_used: dict[str, int] = field(default_factory=dict)  # MB, by raw job id
 
 
 class SlurmSource:
@@ -46,7 +47,18 @@ class SlurmSource:
             slurm.fetch_nodes(self.partition),
             datetime.now(),
             self.sessions.sessions_for(jobs, self.me),
+            self.mem_used(jobs),
         )
+
+    def mem_used(self, jobs: list[Job]) -> dict[str, int]:
+        # sstat answers only for our own jobs; asking about others' fails.
+        ids = [j.job_id for j in jobs if j.state == "R" and j.user == self.me]
+        if not ids:
+            return {}
+        try:
+            return slurm.fetch_mem_used(ids)
+        except SlurmError:
+            return {}  # usage is extra: never fail the refresh over it
 
     def detail(self, job_id: str) -> str:
         return slurm.fetch_job_detail(job_id)
@@ -61,6 +73,7 @@ class DemoSource:
             slurm.parse_sinfo(demo.sinfo_text(seed)),
             datetime.now(),
             demo.sessions(jobs),
+            demo.mem_used(jobs),
         )
 
     def detail(self, job_id: str) -> str:
@@ -319,6 +332,14 @@ class SqtopApp(App):
             s = self.session_of(r.job)
             return Text(fmt.clip(s.label, 32), style="" if s.title else "dim") if s else Text("")
 
+        def used(r: Row) -> Text:
+            mb = self.mem_used_of(r)
+            if mb is None:
+                return Text("")
+            p = fmt.pct(mb, r.mem_mb)
+            return Text(fmt.mem(mb), style=fmt.level_style(p) if p >= 70 else "",
+                        justify="right")
+
         def elapsed(r: Row) -> Text:
             j = r.job
             if not j.is_active:
@@ -344,6 +365,7 @@ class SqtopApp(App):
                 lambda r: r.count, True),
             Col("cpus", "CPUs", lambda r: r.cpus, lambda r: r.cpus, True),
             Col("mem", "Mem", lambda r: fmt.mem(r.mem_mb), lambda r: r.mem_mb, True),
+            Col("used", "Used", used, lambda r: self.mem_used_of(r) or -1, True),
             Col("elapsed", "Elapsed", elapsed, lambda r: r.job.elapsed_s, True),
             Col("limit", "Limit", lambda r: fmt.dur(r.job.limit_s),
                 lambda r: r.job.limit_s if r.job.limit_s is not None else float("inf"), True),
@@ -351,6 +373,14 @@ class SqtopApp(App):
             Col("where", "Nodes / (Reason)", where,
                 lambda r: r.job.nodelist if r.job.is_active else "~" + r.job.reason),
         ]
+
+    def mem_used_of(self, r: Row) -> int | None:
+        """Current memory use of a running job, if sstat reported it.
+        Only for running jobs: a pending array shares its raw id with
+        one of its tasks."""
+        if r.job.state != "R" or not self.snapshot:
+            return None
+        return self.snapshot.mem_used.get(r.job.job_id)
 
     def session_of(self, job: Job) -> Session | None:
         return self.snapshot.sessions.get(job.array_job_id) if self.snapshot else None
