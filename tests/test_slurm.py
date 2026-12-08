@@ -1,6 +1,13 @@
 from datetime import datetime
 
-from sqtop.slurm import parse_duration, parse_mem_mb, parse_sinfo, parse_squeue, parse_tres
+from sqtop.slurm import (
+    parse_duration,
+    parse_env_var,
+    parse_mem_mb,
+    parse_sinfo,
+    parse_squeue,
+    parse_tres,
+)
 
 SQUEUE = (
     "1001|1001|N/A|alice|R|normal|normal|4|cpu=4,mem=16G,node=1,billing=4|1:02:03|4:00:00|2026-12-08T09:00:00|node01|None|train|\n"
@@ -56,3 +63,30 @@ def test_parse_sinfo_merges_partitions():
     assert (n1.cpus_alloc, n1.cpus_idle, n1.cpus_total) == (40, 48, 88)
     assert n1.mem_alloc_mb == 329728 and n1.mem_free_mb == 39902
     assert n2.cpus_other == 88 and n2.mem_free_mb is None
+
+
+# Captured from `sacct --allocations --env-vars --jobs ...`, values trimmed.
+SACCT_ENV = (
+    "Environment used for 2001_[0-23%12] (must be batch to display)\n"
+    "--------------------------------------------------------------------------------\n"
+    "HOME=/home/alice\n"
+    "CLAUDE_CODE_SESSION_ID=aaaa-1111\n"
+    "Environment used for 2002_1 (must be batch to display)\n"
+    "--------------------------------------------------------------------------------\n"
+    "XCLAUDE_CODE_SESSION_ID=not-this\n"
+    "CLAUDE_CODE_SESSION_ID=bbbb-2222\n"
+    "Environment used for 2002_[5-13%6] (must be batch to display)\n"
+    "--------------------------------------------------------------------------------\n"
+    "CLAUDE_CODE_SESSION_ID=bbbb-2222\n"
+    "Environment used for 2003 (must be batch to display)\n"
+    "--------------------------------------------------------------------------------\n"
+    "HOME=/home/alice\n"
+    "Environment used for 2004 (must be batch to display)\n"
+    "--------------------------------------------------------------------------------\n"
+)
+
+
+def test_parse_env_var():
+    got = parse_env_var(SACCT_ENV, "CLAUDE_CODE_SESSION_ID")
+    assert got == {"2001": "aaaa-1111", "2002": "bbbb-2222", "2003": "", "2004": ""}
+    assert parse_env_var("", "X") == {}

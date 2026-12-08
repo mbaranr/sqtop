@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from sqtop import demo
-from sqtop.app import Snapshot, SqtopApp
+from sqtop.app import DetailScreen, Snapshot, SortedTable, SqtopApp
 from sqtop.slurm import SlurmError, parse_sinfo, parse_squeue
 
 
@@ -12,8 +12,9 @@ class FixedSource:
     def fetch(self):
         if self.fail:
             raise SlurmError("squeue: boom")
-        return Snapshot(parse_squeue(demo.squeue_text(seed=7)),
-                        parse_sinfo(demo.sinfo_text(seed=7)), datetime.now())
+        jobs = parse_squeue(demo.squeue_text(seed=7))
+        return Snapshot(jobs, parse_sinfo(demo.sinfo_text(seed=7)), datetime.now(),
+                        demo.sessions(jobs))
 
     def detail(self, job_id):
         return f"JobId={job_id}"
@@ -74,3 +75,26 @@ async def test_fetch_error_is_shown():
         await pilot.pause(0.3)
         assert app.last_error == "squeue: boom"
         assert "boom" in app.sub_title
+
+
+async def test_claude_sessions_shown_filtered_and_detailed():
+    app = SqtopApp(FixedSource(), interval=60, me="alice")
+    async with app.run_test(size=(200, 50)) as pilot:
+        await _loaded(pilot)
+        jobs = app.query_one("#jobs", SortedTable)
+        title = demo.DEMO_SESSIONS[0].title
+        assert any(app.session_of(r.job) for r in jobs.items.values())
+
+        await pilot.press("slash", *"carry")
+        rows = list(jobs.items.values())
+        assert rows and all(app.session_of(r.job).title == title for r in rows)
+        assert str(jobs.get_cell_at((0, list(jobs.columns).index("session")))) == title
+
+        await pilot.press("enter", "enter")  # leave the filter box, open the job
+        for _ in range(20):
+            await pilot.pause(0.05)
+            if isinstance(app.screen, DetailScreen):
+                break
+        body = app.screen._body
+        assert f"claude --resume {demo.DEMO_SESSIONS[0].id}" in body
+        assert "JobId=" in body  # the scontrol text follows

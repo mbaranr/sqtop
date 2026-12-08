@@ -221,6 +221,30 @@ def parse_squeue(text: str) -> list[Job]:
     return jobs
 
 
+_ENV_HEADER = re.compile(r"^Environment used for (\S+)")
+
+
+def parse_env_var(text: str, var: str) -> dict[str, str]:
+    """Read one variable out of `sacct --env-vars` output.
+
+    Returns {base job id: value} for every job that sacct printed, with ""
+    when the job's environment lacks the variable (or is not stored, as
+    for jobs started with srun). Array tasks share their array's
+    environment, so they are keyed by the array job id: 123_[1-9] -> 123.
+    """
+    out: dict[str, str] = {}
+    current = None
+    prefix = var + "="
+    for line in text.splitlines():
+        m = _ENV_HEADER.match(line)
+        if m:
+            current = re.split(r"[_+]", m.group(1), maxsplit=1)[0]
+            out.setdefault(current, "")
+        elif current is not None and line.startswith(prefix) and not out[current]:
+            out[current] = line[len(prefix):].strip()
+    return out
+
+
 def parse_sinfo(text: str) -> list[Node]:
     """Parse per-node sinfo output. A node in several partitions appears
     once per partition; those rows are merged."""
@@ -294,6 +318,19 @@ def fetch_jobs(partition: str | None = None) -> list[Job]:
 
 def fetch_nodes(partition: str | None = None) -> list[Node]:
     return parse_sinfo(_run(sinfo_cmd(partition)))
+
+
+def sacct_env_cmd(job_ids: list[str]) -> list[str]:
+    return ["sacct", "--allocations", "--env-vars", "--jobs", ",".join(job_ids)]
+
+
+def fetch_env_var(job_ids: list[str], var: str, chunk: int = 200) -> dict[str, str]:
+    """Look `var` up in the stored environment of each job (needs
+    AccountingStoreFlags=job_env). Jobs sacct does not know yet are left out."""
+    out: dict[str, str] = {}
+    for i in range(0, len(job_ids), chunk):
+        out.update(parse_env_var(_run(sacct_env_cmd(job_ids[i:i + chunk])), var))
+    return out
 
 
 def fetch_job_detail(job_id: str) -> str:

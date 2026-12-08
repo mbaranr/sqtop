@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import getpass
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable
 
@@ -17,6 +17,7 @@ from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Header, Input, Static
 
 from . import demo, fmt, slurm
+from .claude import Session, SessionIndex
 from .slurm import Job, Node, SlurmError
 from .stats import ClusterStats, Row, UserStats, cluster_stats, group_rows, user_stats
 
@@ -28,17 +29,23 @@ class Snapshot:
     jobs: list[Job]
     nodes: list[Node]
     at: datetime
+    sessions: dict[str, Session] = field(default_factory=dict)  # by array job id
 
 
 class SlurmSource:
-    def __init__(self, partition: str | None = None):
+    def __init__(self, partition: str | None = None, me: str | None = None,
+                 sessions: SessionIndex | None = None):
         self.partition = partition
+        self.me = me or getpass.getuser()
+        self.sessions = sessions or SessionIndex()
 
     def fetch(self) -> Snapshot:
+        jobs = slurm.fetch_jobs(self.partition)
         return Snapshot(
-            slurm.fetch_jobs(self.partition),
+            jobs,
             slurm.fetch_nodes(self.partition),
             datetime.now(),
+            self.sessions.sessions_for(jobs, self.me),
         )
 
     def detail(self, job_id: str) -> str:
@@ -48,10 +55,12 @@ class SlurmSource:
 class DemoSource:
     def fetch(self) -> Snapshot:
         seed = int(time.time() // 30)  # change every 30s, steady in between
+        jobs = slurm.parse_squeue(demo.squeue_text(seed))
         return Snapshot(
-            slurm.parse_squeue(demo.squeue_text(seed)),
+            jobs,
             slurm.parse_sinfo(demo.sinfo_text(seed)),
             datetime.now(),
+            demo.sessions(jobs),
         )
 
     def detail(self, job_id: str) -> str:
@@ -218,7 +227,7 @@ class SqtopApp(App):
             yield SortedTable(self._user_cols(), lambda u: u.user, "cpus", True, id="users")
             yield SortedTable(self._node_cols(), lambda n: n.name, "name", id="nodes")
         yield Input(placeholder="filter jobs: words match id, user, name, partition, "
-                    "state, reason, nodes (enter to keep, esc to clear)", id="filter")
+                    "state, reason, nodes, Claude session (enter to keep, esc to clear)", id="filter")
         yield SortedTable(self._job_cols(), lambda r: r.key, "state", id="jobs")
         yield Footer()
 
@@ -306,6 +315,10 @@ class SqtopApp(App):
                 return Text(j.nodelist)
             return Text(f"({j.reason})", style="magenta" if j.is_held else "dim")
 
+        def session(r: Row) -> Text:
+            s = self.session_of(r.job)
+            return Text(fmt.clip(s.label, 32), style="" if s.title else "dim") if s else Text("")
+
         def elapsed(r: Row) -> Text:
             j = r.job
             if not j.is_active:
@@ -325,6 +338,8 @@ class SqtopApp(App):
             Col("partition", "Partition", lambda r: r.job.partition, lambda r: r.job.partition),
             Col("qos", "QOS", lambda r: r.job.qos, lambda r: r.job.qos),
             Col("name", "Name", lambda r: fmt.clip(r.job.name, 40), lambda r: r.job.name.lower()),
+            Col("session", "Claude session", session,
+                lambda r: (s.label.lower() if (s := self.session_of(r.job)) else "~")),
             Col("tasks", "Tasks", lambda r: r.count if r.count > 1 else "",
                 lambda r: r.count, True),
             Col("cpus", "CPUs", lambda r: r.cpus, lambda r: r.cpus, True),
@@ -336,6 +351,9 @@ class SqtopApp(App):
             Col("where", "Nodes / (Reason)", where,
                 lambda r: r.job.nodelist if r.job.is_active else "~" + r.job.reason),
         ]
+
+    def session_of(self, job: Job) -> Session | None:
+        return self.snapshot.sessions.get(job.array_job_id) if self.snapshot else None
 
     # -- data --
 
@@ -438,8 +456,10 @@ class SqtopApp(App):
         terms = self.text_filter.lower().split()
         if terms:
             def hay(j: Job) -> str:
+                s = self.session_of(j)
+                extra = (s.id, s.title, s.project) if s else ()
                 return " ".join((j.key, j.user, j.name, j.partition, j.qos,
-                                 j.state, j.reason, j.nodelist)).lower()
+                                 j.state, j.reason, j.nodelist) + extra).lower()
             jobs = [j for j in jobs if all(t in hay(j) for t in terms)]
         return jobs
 
@@ -537,12 +557,14 @@ class SqtopApp(App):
         row = self.query_one("#jobs", SortedTable).items.get(event.row_key.value)
         if row is not None:
             job_id = row.job.array_job_id if row.tasks else row.job.key
-            self.show_detail(job_id)
+            self.show_detail(job_id, self.session_of(row.job))
 
     @work(thread=True, group="detail")
-    def show_detail(self, job_id: str) -> None:
+    def show_detail(self, job_id: str, session: Session | None = None) -> None:
         try:
             body = self.source.detail(job_id)
         except SlurmError as e:
             body = str(e)
+        if session is not None:
+            body = session.describe() + "\n\n" + body
         self.call_from_thread(self.push_screen, DetailScreen(f"job {job_id}", body))

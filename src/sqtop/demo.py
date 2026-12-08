@@ -5,7 +5,8 @@ from __future__ import annotations
 import random
 from datetime import datetime, timedelta
 
-from .slurm import SEP
+from .claude import Session
+from .slurm import SEP, Job
 
 USERS = ["alice", "bob", "carol", "dave", "erin"]
 NAMES = ["train", "sim-grid", "backtest", "etl", "notebook", "sweep", "merge"]
@@ -74,6 +75,25 @@ def sinfo_text(seed: int | None = None) -> str:
                 str(alloc_mem), str(max(free, 0)), part,
             ]) + SEP)
     return "\n".join(lines) + "\n"
+
+
+DEMO_SESSIONS = [
+    Session("3f9c2a10-5b7e-4d21-9a0c-1e2f3a4b5c6d", "Funding carry backtest grid",
+            "/home/alice/repos/research"),
+    Session("8d41e7b2-0c9a-4f3e-b812-6a7b8c9d0e1f", "Retrain model after OOM",
+            "/home/alice/repos/models"),
+    Session("c0ffee00-1111-4222-8333-444455556666", "", "/home/bob/repos/etl"),
+]
+
+
+def sessions(jobs: list[Job]) -> dict[str, Session]:
+    """Made-up Claude sessions for about a third of the jobs."""
+    out = {}
+    for j in jobs:
+        n = int(j.array_job_id) if j.array_job_id.isdigit() else 0
+        if n % 3 == 0:
+            out[j.array_job_id] = DEMO_SESSIONS[n // 3 % len(DEMO_SESSIONS)]
+    return out
 
 
 DETAIL = """JobId={job} JobName=demo

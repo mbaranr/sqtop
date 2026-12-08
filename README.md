@@ -35,12 +35,12 @@ sqtop --demo                  # made-up data, no cluster needed
 
 | Key | Action |
 |---|---|
-| `/` | Filter jobs by text. Every word must match the job id, user, name, partition, QOS, state, reason or nodes. |
+| `/` | Filter jobs by text. Every word must match the job id, user, name, partition, QOS, state, reason, nodes, or the Claude session's title, folder or id. |
 | `esc` | Clear all filters |
 | `s` | Cycle the state filter: all, running, pending, other |
 | `m` | Show only your own jobs |
 | `a` | Group pending array tasks into one row, or show one row per task |
-| `enter` | On a job: show `scontrol show job`. On a user: filter jobs to that user (press again to clear). |
+| `enter` | On a job: show `scontrol show job`, and the Claude session it came from with a `claude --resume` command. On a user: filter jobs to that user (press again to clear). |
 | click a header | Sort by that column; click again to reverse |
 | `tab` | Move between the users, nodes and jobs tables |
 | `r` | Refresh now |
@@ -69,9 +69,29 @@ sqtop --demo                  # made-up data, no cluster needed
 - **Age** is the time since the job was submitted. **Elapsed** turns
   yellow when a job has used more than 90% of its time limit.
 
+## Claude sessions
+
+The **Claude session** column shows which Claude Code session submitted
+each of your jobs, by the session's title. This only works for your own
+jobs.
+
+- Claude Code sets `CLAUDE_CODE_SESSION_ID` in the shells it runs, and
+  `sbatch` copies the environment into the job.
+- The cluster must store job environments
+  (`AccountingStoreFlags=job_env`). sqtop reads the id back with
+  `sacct --env-vars`, once for each new job.
+- The title and folder come from the transcript,
+  `~/.claude/projects/*/<id>.jsonl` (or under `$CLAUDE_CONFIG_DIR`). A
+  name set with `/rename` wins over the title Claude chose. When the
+  transcript is not found, the column shows the first 8 characters of the id.
+- The column is blank for other users' jobs, for jobs started with
+  `srun` or `salloc` (Slurm stores no environment for them), and for jobs
+  submitted outside Claude.
+
 ## Layout
 
 - `src/sqtop/slurm.py`: runs `squeue` / `sinfo` / `scontrol` and parses their output.
+- `src/sqtop/claude.py`: finds the Claude session that submitted each of your jobs.
 - `src/sqtop/stats.py`: cluster and per-user totals, and array-task grouping.
 - `src/sqtop/app.py`: the [Textual](https://textual.textualize.io/) app.
 - `src/sqtop/demo.py`: made-up `squeue` / `sinfo` output for `--demo` and tests.
