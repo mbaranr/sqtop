@@ -1,0 +1,30 @@
+[project]
+name = "sqtop"
+version = "0.1.0"
+description = "A terminal UI for watching a live Slurm queue, with cluster and per-user totals"
+readme = "README.md"
+authors = [
+    { name = "matias", email = "matias@ranskytech.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "textual>=8.2.8",
+]
+
+[project.scripts]
+sqtop = "sqtop.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11.7,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
